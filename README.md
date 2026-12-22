@@ -14,7 +14,7 @@ d "install ripgrep with pacman"
 
 - **Bun** + **CoffeeScript** (via `coffeescript` + custom `coffee-loader.mjs` Bun plugin)
 - **agl-ai** (`file:../agl` / `bun link agl-ai`) — single microagent via `Agent.factory` + `output_tool`
-- **Muse provider** (`src/providers/muse.mjs`) — Meta Muse API, OpenAI-compatible
+- **aigw** — agl is a thin client; provider routing (incl. the Muse model via the `meta` provider) lives in aigw, not in `d`
 
 ## Microagent
 
@@ -28,57 +28,22 @@ System prompt focuses the model on Arch Linux bash (pacman, systemctl, find/grep
 
 Deterministic code handles: arg parsing, stdout, and clipboard (`wl-copy` → `xclip -selection clipboard` → `xsel` → `pbcopy` → `clip.exe`) via `spawnSync`.
 
-## Setup — Muse API
+## Setup — models
 
-The default model is the **Muse 1.2 contributor model** via the `muse:` provider (`muse:muse-1.2-contributor`).
+`d` talks to aigw (default `localhost:1234`, override via `AIGW`); aigw resolves model specs (`default`, `provider:alias`) and holds all upstream API keys — `d` needs no keys of its own.
 
-1. Copy the example env file and set your key:
+1. Model resolution: `D_MODEL` (env, or `.env` in the project dir) > aigw `default` (1s window, no retries) > fallback `meta:muse-ember` (Muse via aigw's `meta` provider).
+   Override with `D_MODEL=meta:muse-ember bun src/d.coffee "..."` or `D_MODEL=local:qwen4-35b-a3b-strata bun src/d.coffee "..."`.
 
-```sh
-cp /workspace/daemon-0/.env.example /workspace/daemon-0/.env
-$EDITOR /workspace/daemon-0/.env   # set MUSE_API_KEY
-```
+2. `.env` is gitignored (see `.gitignore`). Do not commit it. `d` loads it automatically (cwd, then project root); you can also use `bun --env-file .env src/d.coffee "..."`.
 
-`.env.example`:
-```
-MUSE_API_KEY=your-muse-api-key-here
-# Optional overrides:
-# MUSE_BASE_URL=https://api.muse.ai
-# D_MODEL=muse:muse-1.2-contributor
-```
+3. The Muse fallback requires aigw's `meta` provider to be configured (`~/.config/aigw/config.yaml`: `baseUrl: https://api.meta.ai`, `apiKey`, model alias `muse-ember` → wire id `muse-ember-1.1`).
 
-2. `.env` is gitignored (see `.gitignore`). Do not commit it. Load it via:
-   - `bun --env-file .env src/d.coffee "..."` (Bun loads .env automatically if present, or use `--env-file`)
-   - or `export $(cat .env | xargs)` / `op run --env-file=.env -- ...`
-   - or `MUSE_API_KEY=... bun src/d.coffee "..."`
+## Muse model via aigw
 
-3. Model resolution: `D_MODEL` > `MUSE_MODEL` > `AGL_MODEL` > AGL `~/.config/agl/config.yaml` `default_model` > `muse:muse-1.2-contributor`.
-   Override with `D_MODEL=muse:muse-1.2 bun src/d.coffee "..."` or `D_MODEL=lm-studio:google/gemma-4-12b-qat`.
+Since the agl refactor (thin aigw client), `d` no longer registers a provider module — agl passes model strings through to aigw verbatim, and aigw routes `provider:alias` specs per its config. The Muse model is served as `meta:muse-ember` (wire id `muse-ember-1.1` at `https://api.meta.ai`).
 
-## Muse provider
-
-`src/providers/muse.mjs` implements the agl-ai provider interface (`init`, `inference`, `models`, `contextWindowSize`, `smokeInference`) against an OpenAI-compatible Chat Completions endpoint. Default base URL is `https://api.muse.ai` (override via `MUSE_BASE_URL`/`MUSE_API_URL`).
-
-Registration is done at runtime in `src/d.coffee` to avoid modifying the read-only upstream clone:
-
-```coffee
-import { providers } from "agl-ai"
-import * as museProvider from "./providers/muse.mjs"
-providers.muse = museProvider
-```
-
-This is functionally equivalent to adding `src/providers/muse.mjs` to `/workspace/agl` and exporting it via `package.json` (`agl/src/agent.mjs` `PROVIDERS` map, `exports` field), but keeps the upstream untouched in the sandbox.
-
-If you have write access to the agl clone outside the sandbox, you can also copy the file:
-
-```sh
-cp src/providers/muse.mjs /workspace/agl/src/providers/muse.mjs
-# then add to /workspace/agl/src/agent.mjs:
-#   import * as muse from './providers/muse.mjs';
-#   const PROVIDERS = { ..., muse };
-# and to /workspace/agl/package.json exports:
-#   "./providers/muse": "./src/providers/muse.mjs"
-```
+If aigw's `meta` provider is missing or the upstream key lacks access, the fallback returns aigw's `model_not_found` error; pin a working model with `D_MODEL`.
 
 ## Install as `d` in $PATH
 
@@ -107,8 +72,6 @@ bun --preload ./coffee-loader.mjs src/d.coffee "list large files over 100M"
 # or via preload auto (bunfig.toml):
 bun src/d.coffee "show services that failed"
 bun ./bin/d "find and replace foo with bar in all js files"
-# with Muse key:
-MUSE_API_KEY=... bun src/d.coffee "show failed systemd services"
 bun --env-file=.env src/d.coffee "install bat with pacman"
 ```
 
@@ -126,6 +89,5 @@ daemon-0/
   coffee-loader.mjs     # Bun plugin to compile .coffee → JS (bare)
   bin/d                 # JS wrapper (imports loader + src/d.coffee)
   src/d.coffee          # ← the single microagent file (factory + output_tool + CLI)
-  src/providers/muse.mjs # Muse provider (OpenAI-compatible, MUSE_API_KEY)
   package.json          # bin { d: "./bin/d" }, dependencies: agl-ai, coffeescript
 ```

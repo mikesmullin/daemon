@@ -1,7 +1,5 @@
 #!/usr/bin/env bun
 import Agent from "agl-ai"
-import { providers } from "agl-ai"
-import * as museProvider from "agl-ai/providers/muse"
 import { spawnSync } from "child_process"
 import { readFileSync, existsSync } from "fs"
 import { resolve, dirname, join } from "path"
@@ -40,10 +38,6 @@ loadDotEnv = ->
     catch then continue
 
 loadDotEnv()
-
-# Register Muse provider with agl-ai (keeps agl upstream untouched; see src/providers/muse.mjs)
-# This enables `muse:`-prefixed models without modifying /workspace/agl (read-only in sandbox).
-providers.muse = museProvider
 
 # ---------------------------------------------------------------------------
 # Microagent: Arch Linux bash command generator
@@ -111,12 +105,12 @@ Examples of correct mappings:
 """
 
 # Model selection / fallback. If the user pinned D_MODEL, use it directly.
-# Otherwise prefer the user's `default` model (resolves via
-# ~/.config/agl/config.yaml default_model) but give it only a 1s window with no
-# retries. If it is unreachable, fall through to the Muse provider so `d` always
-# has a model to talk to.
+# Otherwise prefer the user's `default` model (resolved by aigw) but give it
+# only a 1s window with no retries. If it is unreachable, fall through to the
+# Muse model via aigw's `meta` provider so `d` always has a model to talk to.
+# (agl is a thin aigw client now — provider routing lives in aigw, not agl.)
 overrideModel  = process.env.D_MODEL
-museModel      = "muse:muse-spark-1.3-contributor"
+museModel      = "meta:muse-ember"
 DEFAULT_TIMEOUT = 1000
 
 outputTool =
